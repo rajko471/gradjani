@@ -22,7 +22,7 @@ input:not([type=file]),select{width:100%;border:1px solid #cbd9e1;border-radius:
 </style>
 </head>
 <body>
-<header><div class="brand"><span class="brandmark" aria-hidden="true">◎</span><div><h1>PLANŠETA</h1><p>Građanska prijava meteorološke pojave · V2.1</p></div></div><div id="connectionStatus" class="statuspill" role="status">Pokretanje…</div></header>
+<header><div class="brand"><span class="brandmark" aria-hidden="true">◎</span><div><h1>PLANŠETA</h1><p>Građanska prijava meteorološke pojave · V2.2</p></div></div><div id="connectionStatus" class="statuspill" role="status">Pokretanje…</div></header>
 <main>
 <section class="card" id="mapPanel">
  <div class="cardhead"><div><h2>Lokacija pojave</h2><p class="muted" id="fixedStatus">Učitavanje offline karte BiH i regiona…</p></div><button class="small" type="button" id="homeMap">BiH</button></div>
@@ -246,11 +246,35 @@ for(const id of ['lat','lon']){$(id).addEventListener('input',()=>{gpsVersion++;
 $('place').addEventListener('input',()=>{suggestedPlace='';$('placeHint').textContent=''});
 $('pickBtn').onclick=()=>{$('mapPanel').scrollIntoView({behavior:'smooth',block:'start'});$('mapInstruction').textContent='Dodirnite željenu lokaciju na karti.'};
 map.on('click',e=>{gpsVersion++;putLocation(e.latlng.lat,e.latlng.lng,'Karta');});
-$('gpsBtn').onclick=()=>{
- if(!navigator.geolocation){$('gpsInfo').textContent='GPS nije dostupan. Izaberite lokaciju na karti ili unesite koordinate.';return}
- const seq=++gpsVersion;$('gpsBtn').disabled=true;$('gpsInfo').textContent='Tražim GPS lokaciju…';
- navigator.geolocation.getCurrentPosition(p=>{$('gpsBtn').disabled=false;if(seq!==gpsVersion)return;const a=p.coords.latitude,b=p.coords.longitude;if(!validCoord(a,b)){$('gpsInfo').textContent='GPS koordinata je izvan podržanog područja.';return}putLocation(a,b,'GPS',Number.isFinite(p.coords.accuracy)?Math.max(0,p.coords.accuracy):null,true)},err=>{$('gpsBtn').disabled=false;if(seq!==gpsVersion)return;$('gpsInfo').textContent=err.code===1?'Pristup GPS-u nije odobren. Za GPS otvorite aplikaciju preko HTTPS adrese i dozvolite lokaciju.':'GPS lokacija nije dobijena. Izaberite je na karti ili unesite ručno.'},{enableHighAccuracy:true,timeout:18000,maximumAge:30000});
-};
+let gpsPending=false;
+function startGPS(manual=false){
+ if(!window.isSecureContext){$('gpsInfo').textContent='GPS zahtijeva HTTPS adresu.';return;}
+ if(!navigator.geolocation){$('gpsInfo').textContent='Preglednik ne podržava geolokaciju.';return;}
+ if(gpsPending&&!manual)return;
+ const seq=++gpsVersion;gpsPending=true;
+ const info=$('gpsInfo');
+ function finish(){if(seq!==gpsVersion)return false;gpsPending=false;return true;}
+ function attempt(high){
+  if(seq!==gpsVersion)return;
+  info.textContent=high?'GPS: tražim preciznu lokaciju (do 30 s)…':'GPS: rezervni pokušaj standardne preciznosti (do 30 s)…';
+  try{navigator.geolocation.getCurrentPosition(p=>{
+   if(!finish())return;
+   const a=p.coords.latitude,b=p.coords.longitude;
+   if(!validCoord(a,b)){info.textContent='GPS: koordinate izvan podržanog područja.';return;}
+   putLocation(a,b,'GPS',Number.isFinite(p.coords.accuracy)?Math.max(0,p.coords.accuracy):null,true);
+  },err=>{
+   if(seq!==gpsVersion)return;
+   if(high&&err.code!==1){attempt(false);return;}
+   if(!finish())return;
+   const reasons={1:'dozvola za lokaciju odbijena. Provjerite dozvolu za Chrome i ovu stranicu.',2:'lokacija nije dostupna. Provjerite lokacijske usluge i pokušajte na otvorenom.',3:'isteklo vrijeme čekanja na lokaciju.'};
+   info.textContent='GPS greška '+err.code+': '+(reasons[err.code]||'nepoznata greška')+' Pritisnite Moja GPS lokacija za novi pokušaj ili izaberite mjesto na karti.';
+  },{enableHighAccuracy:high,timeout:30000,maximumAge:high?0:60000});}
+  catch(e){if(finish())info.textContent='GPS greška: '+e.name+'. Pokušajte ponovo ručno.';}
+ }
+ attempt(true);
+}
+$('gpsBtn').onclick=()=>startGPS(true);
+
 function toggleHail(){const h=['Grad','Sugradica'].includes($('phenomenon').value);$('hailSizeWrap').classList.toggle('hidden',!h);$('hailSize').disabled=!h;if(!h)$('hailSize').value=''}
 $('phenomenon').onchange=toggleHail;toggleHail();
 function viewPhoto(src){$('largePhoto').src=src;$('photoOverlay').classList.add('show');$('closePhoto').focus()}
@@ -352,7 +376,7 @@ async function anonymousSession(ownerUid){
  const s=authResult(result);await rememberAuth(s);return s;
 }
 async function sendRecord(record){
- const s=await anonymousSession(record.ownerUid);if(record.ownerUid&&record.ownerUid!==s.uid)throw Error('Anonimni nalog nije isti.');
+ let s;try{s=await anonymousSession(record.ownerUid)}catch(e){e.message='Firebase autentifikacija: '+e.message;throw e}if(record.ownerUid&&record.ownerUid!==s.uid)throw Error('Anonimni nalog nije isti.');
  const next={...record,ownerUid:s.uid,attempted:true};await keep(next);
  const url=FB.databaseURL+'/'+FB.collection+'/'+encodeURIComponent(s.uid)+'/'+encodeURIComponent(next.id)+'.json?auth='+encodeURIComponent(s.idToken);
  const payload={...next.payload,receivedAt:{'.sv':'timestamp'}};
@@ -365,7 +389,7 @@ async function sendRecord(record){
   if(e.code==='NETWORK'||e.code==='BAD_RESPONSE'||e.http===401||e.http===403||/potvrde/.test(e.message)){
     try{const prior=await requestJSON(url,{method:'GET'},12000);if(prior?.id===next.id&&prior?.createdAt===next.payload.createdAt&&typeof prior?.receivedAt==='number')return true}catch{}
   }
-  throw e;
+  e.message='Firebase upis prijave: '+e.message+(e.http?' (HTTP '+e.http+')':'');throw e;
  }
  return true;
 }
@@ -398,7 +422,7 @@ async function init(){
 restorePhone();
 init();
 homeMap();
-if(navigator.geolocation && window.isSecureContext) $('gpsBtn').click();installFixedMap().then(()=>{const c=coordFields();if(c)suggestNearest(...c)});
+startGPS(false);installFixedMap().then(()=>{const c=coordFields();if(c)suggestNearest(...c)});
 
 </script>
 </body>
