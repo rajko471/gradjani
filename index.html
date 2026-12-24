@@ -22,7 +22,7 @@ input:not([type=file]),select{width:100%;border:1px solid #cbd9e1;border-radius:
 </style>
 </head>
 <body>
-<header><div class="brand"><span class="brandmark" aria-hidden="true">◎</span><div><h1>PLANŠETA</h1><p>Građanska prijava meteorološke pojave · V2.2</p></div></div><div id="connectionStatus" class="statuspill" role="status">Pokretanje…</div></header>
+<header><div class="brand"><span class="brandmark" aria-hidden="true">◎</span><div><h1>PLANŠETA</h1><p>Građanska prijava meteorološke pojave · V2.3</p></div></div><div id="connectionStatus" class="statuspill" role="status">Pokretanje…</div></header>
 <main>
 <section class="card" id="mapPanel">
  <div class="cardhead"><div><h2>Lokacija pojave</h2><p class="muted" id="fixedStatus">Učitavanje offline karte BiH i regiona…</p></div><button class="small" type="button" id="homeMap">BiH</button></div>
@@ -50,9 +50,9 @@ input:not([type=file]),select{width:100%;border:1px solid #cbd9e1;border-radius:
       <div><label for="duration">Trajanje pojave (min)</label><input id="duration" type="number" min="0" max="1440" step="1" inputmode="numeric" placeholder="npr. 5"></div>
     </div>
     <div>
-      <label for="senderPhone">Broj telefona pošiljaoca (neobavezno)</label>
-      <input id="senderPhone" name="senderPhone" type="tel" inputmode="tel" autocomplete="tel" maxlength="32" aria-describedby="senderPhoneHint" placeholder="06x xxx xxx ili +387 6x xxx xxx">
-      <p class="hint" id="senderPhoneHint">Unesite broj samo ako želite da vas ovlašćeni meteorolog može kontaktirati radi provjere prijave. Broj nije javno vidljiv.</p>
+      <label for="senderPhone">Broj telefona pošiljaoca (obavezno) *</label>
+      <input id="senderPhone" name="senderPhone" required type="tel" inputmode="tel" autocomplete="tel" maxlength="32" aria-describedby="senderPhoneHint" placeholder="06x xxx xxx ili +387 6x xxx xxx">
+      <p class="hint" id="senderPhoneHint">Broj je obavezan radi mogućnosti provjere prijave od strane ovlašćenog meteorologa. Broj nije javno vidljiv.</p>
       <label style="display:flex;align-items:center;gap:8px;margin-top:10px"><input type="checkbox" id="rememberPhone" style="width:auto"> Zapamti moj broj telefona na ovom uređaju</label>
       <button type="button" id="forgetPhone" style="margin-top:8px">Obriši zapamćeni broj</button>
       <p class="hint" id="phoneMemoryStatus" aria-live="polite">Broj se pamti samo uz vaš pristanak. Ne koristite ovu opciju na zajedničkom telefonu.</p>
@@ -331,7 +331,7 @@ function normalizeSenderPhone(raw){
  if(!input)return '';
  // Prihvatamo razmake, crtice, zagrade, kosu crtu i tačku kao razdjelnike.
  const value=input.replace(/[\s().\/-]/g,'');
- if(!/^\+?[0-9]{6,15}$/.test(value))throw Error('Unesite ispravan broj telefona (6–15 cifara, opcionalno + na početku) ili ostavite polje prazno.');
+ if(!/^\+?[0-9]{6,15}$/.test(value))throw Error('Unesite ispravan broj telefona (6–15 cifara, opcionalno + na početku).');
  return value;
 }
 function readReport(){
@@ -339,7 +339,7 @@ function readReport(){
  if(!c)throw Error('Izaberite lokaciju pojave na karti ili unesite koordinate.');if(!EVENTS.has(type)||!INTENSITIES.has(intensity))throw Error('Izaberite vrstu i intenzitet pojave.');if(!place)throw Error('Unesite mjesto pojave.');
  const date=new Date(local);if(!local||!Number.isFinite(date.getTime()))throw Error('Unesite ispravan datum i vrijeme pojave.');if(date.getTime()>Date.now()+5*60*1000)throw Error('Vrijeme pojave ne može biti u budućnosti.');
  const id=newId(),d={schemaVersion:1,id,type,intensity,observedAt:date.toISOString(),observedLocal:local,timezoneOffsetMinutes:date.getTimezoneOffset(),lat:c[0],lon:c[1],place,locationSource:locationSource||'Ručni unos',photoCount:photos.length,createdAt:Date.now(),status:'unverified'};
- const phone=normalizeSenderPhone($('senderPhone').value);if(phone)d.senderPhone=phone;
+ const phone=normalizeSenderPhone($('senderPhone').value);if(!phone)throw Error('Broj telefona je obavezan.');d.senderPhone=phone;
  if(gpsAccuracy!==null&&Number.isFinite(gpsAccuracy)&&locationSource==='GPS')d.gpsAccuracyM=Math.round(gpsAccuracy);
  if(['Grad','Sugradica'].includes(type)&&$('hailSize').value!==''){const n=Number($('hailSize').value);if(!Number.isFinite(n)||n<0||n>300)throw Error('Prečnik zrna mora biti 0–300 mm.');d.hailDiameterMm=n}
  if($('duration').value!==''){const n=Number($('duration').value);if(!Number.isInteger(n)||n<0||n>1440)throw Error('Trajanje mora biti 0–1440 minuta.');d.durationMinutes=n}
